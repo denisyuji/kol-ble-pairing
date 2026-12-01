@@ -53,7 +53,7 @@ If SmartScreen or the antivirus blocks it, allow the file. You do not need to pa
    - `==== SUCCESS: SMCD510011 is paired and connected to '<network>' ====`: done, take the next badge.
    - `!!!! FAILED: SMCD510011: <reason>`: set up that badge again, or check its settings by hand. If the badge can't see the network, the tool lists the networks it does see.
 
-   After each badge it lists every badge processed so far, by SN, with `paired`, `VERIFY` or `FAILED`, so you can check them against the labels.
+   After each badge it lists every badge processed so far, by SN, with `paired`, `VERIFY` or `FAILED`, so you can check them against the labels. The first line shows the Wi-Fi network (SSID) sent to the badges; a badge marked `Wi-Fi not sent` failed before that step and keeps its old Wi-Fi.
 4. Press **Ctrl-C** to stop. The tool prints the same list for the whole session.
 
 Several badges can be in pairing mode at the same time: the tool pairs them one at a time, the strongest signal first. Badges already paired in the session are ignored. A pairing usually takes about 20 s.

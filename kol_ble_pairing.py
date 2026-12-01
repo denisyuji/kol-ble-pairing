@@ -583,6 +583,7 @@ async def join_wifi(host: BluFi, ssid: str, password: str) -> None:
     await host.send(DATA, DATA_STA_SSID, ssid.encode())
     await host.send(DATA, DATA_STA_PASSWORD, password.encode())
     say("Wi-Fi credentials sent (encrypted)")
+    WIFI_SENT[CURRENT] = ssid
     say(f"step 5/5: asking the badge to join {ssid!r} (up to {CONNECT_TIMEOUT} s) ...")
 
     host.drain()
@@ -687,6 +688,7 @@ def report_failure(badge: str, error: Exception) -> None:
 # Results of this session: badge name -> "ok" | "check" | "failed"
 RESULTS: dict[str, str] = {}
 SERIALS: dict[str, str] = {}  # badge name -> serial number (the ID on the labels)
+WIFI_SENT: dict[str, str] = {}  # badge name -> SSID sent to it
 
 
 def with_sn(badge: str) -> str:
@@ -731,10 +733,13 @@ def print_summary(title: str = "Session summary") -> None:
     if not RESULTS:
         return
     counts = {r: sum(1 for v in RESULTS.values() if v == r) for r in ("ok", "check", "failed")}
-    print(f"\n{title}: {counts['ok']} paired, {counts['check']} to verify, {counts['failed']} failed")
+    networks = ", ".join(repr(n) for n in sorted(set(WIFI_SENT.values())))  # one per session
+    print(f"\n{title}: {counts['ok']} paired, {counts['check']} to verify, {counts['failed']} failed"
+          + (f" (Wi-Fi {networks})" if networks else ""))
     labels = {"ok": green("paired"), "check": red("VERIFY"), "failed": red("FAILED")}
     for number, (badge, result) in enumerate(RESULTS.items(), 1):
-        print(f"  {number:>3}. {SERIALS.get(badge, '(SN unknown)'):<20} {badge}  {labels[result]}")
+        wifi = "" if badge in WIFI_SENT else "  (Wi-Fi not sent)"
+        print(f"  {number:>3}. {SERIALS.get(badge, '(SN unknown)'):<20} {badge}  {labels[result]}{wifi}")
     print()
 
 
