@@ -72,7 +72,9 @@ jobs:
       # A tarball keeps the executable bit on Linux and macOS; artifacts
       # and release assets would otherwise drop it.
       # Names carry the version the executable reports, e.g.
-      # kol-ble-pairing-1.2.0-linux-x64.tar.gz.
+      # kol-ble-pairing-1.2.0-linux-x64.tar.gz. A copy without the
+      # version (kol-ble-pairing-linux-x64.tar.gz) gives a fixed link to
+      # the newest build: releases/latest/download/<that name>.
       - name: Package
         id: package
         shell: bash
@@ -84,8 +86,10 @@ jobs:
           mkdir -p out
           if [ "$RUNNER_OS" = Windows ]; then
             cp "$exe" "out/$name.exe"
+            cp "$exe" "out/$MATRIX_ASSET.exe"
           else
             tar -czf "out/$name.tar.gz" -C dist kol-ble-pairing
+            cp "out/$name.tar.gz" "out/$MATRIX_ASSET.tar.gz"
           fi
           echo "name=$name" >> "$GITHUB_OUTPUT"
         env:

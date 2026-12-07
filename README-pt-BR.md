@@ -14,36 +14,46 @@ Baixe o arquivo para o seu computador na [última versão](https://github.com/de
 | Mac com Apple Silicon (M1 ou mais novo) | `kol-ble-pairing-<versão>-macos-arm64.tar.gz` |
 | Windows 10 (1709 ou mais novo) ou 11 | `kol-ble-pairing-<versão>-windows-x64.exe` |
 
-Não é preciso instalar Python nem outro programa. Os comandos abaixo usam a versão 1.2.1: troque pela versão que você baixou.
+Estes links sempre baixam a versão mais nova: [Linux](https://github.com/denisyuji/kol-ble-pairing/releases/latest/download/kol-ble-pairing-linux-x64.tar.gz), [Mac](https://github.com/denisyuji/kol-ble-pairing/releases/latest/download/kol-ble-pairing-macos-arm64.tar.gz), [Windows](https://github.com/denisyuji/kol-ble-pairing/releases/latest/download/kol-ble-pairing-windows-x64.exe). Os arquivos deles não têm a versão no nome.
+
+Não é preciso instalar Python nem outro programa.
 
 ## Instalar e executar
+
+Os comandos abaixo baixam a versão mais nova para a sua pasta pessoal, substituindo qualquer cópia antiga, e a executam. Execute-os de novo para atualizar; para executar sem atualizar, rode `~/kol-ble-pairing` no Linux e no macOS.
 
 **Linux** (as distribuições desktop já vêm com suporte a Bluetooth, o BlueZ):
 
 ```sh
-tar -xzf kol-ble-pairing-1.2.1-linux-x64.tar.gz
+cd ~
+curl -fsSL https://github.com/denisyuji/kol-ble-pairing/releases/latest/download/kol-ble-pairing-linux-x64.tar.gz | tar -xzf -
+chmod +x kol-ble-pairing
 bluetoothctl power on
 ./kol-ble-pairing
 ```
 
-**macOS**
+**macOS**: abra o Terminal (⌘-Espaço, digite `Terminal`) e cole:
 
 ```sh
-tar -xzf kol-ble-pairing-1.2.1-macos-arm64.tar.gz
+cd ~
+curl -fsSL https://github.com/denisyuji/kol-ble-pairing/releases/latest/download/kol-ble-pairing-macos-arm64.tar.gz | tar -xzf -
+chmod +x kol-ble-pairing
 ./kol-ble-pairing
 ```
 
-Se o macOS se recusar a abrir o arquivo ("não pode ser aberto" ou "desenvolvedor não identificado"), execute `xattr -d com.apple.quarantine kol-ble-pairing` e tente de novo. Se o `xattr` responder `No such xattr`, o arquivo não estava bloqueado e não é preciso fazer nada.
+Um arquivo baixado com `curl` não é bloqueado pelo macOS. Se você baixou pelo navegador e o macOS se recusar a abrir o arquivo ("não pode ser aberto" ou "desenvolvedor não identificado"), execute `xattr -d com.apple.quarantine kol-ble-pairing` e tente de novo. Se o `xattr` responder `No such xattr`, o arquivo não estava bloqueado e não é preciso fazer nada.
 
 Na primeira execução, o macOS pede acesso ao Bluetooth para o Terminal: permita (Ajustes do Sistema → Privacidade e Segurança → Bluetooth).
 
-**Windows**: abra o PowerShell na pasta do download e execute:
+**Windows**: abra o PowerShell (menu Iniciar, digite `PowerShell`) e cole:
 
 ```powershell
-.\kol-ble-pairing-1.2.1-windows-x64.exe
+cd ~
+curl.exe -fsSL -o kol-ble-pairing.exe https://github.com/denisyuji/kol-ble-pairing/releases/latest/download/kol-ble-pairing-windows-x64.exe
+.\kol-ble-pairing.exe
 ```
 
-Se o SmartScreen ou o antivírus bloquear, permita o arquivo. Não é preciso parear o badge nas configurações de Bluetooth do Windows.
+Para executar sem atualizar, rode `~\kol-ble-pairing.exe`. O `curl.exe` vem no Windows 10 1803 ou mais novo; em Windows mais antigos, baixe o arquivo pelo link acima. Se o SmartScreen ou o antivírus bloquear, permita o arquivo. Não é preciso parear o badge nas configurações de Bluetooth do Windows.
 
 ## Pareando badges
 
