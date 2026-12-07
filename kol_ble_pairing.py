@@ -42,14 +42,13 @@ except ImportError:
 # Fixed pairing parameters
 # ---------------------------------------------------------------------------
 
-VERSION = "1.2.0"  # bump before tagging: CI checks that the tag v<VERSION> matches
+VERSION = "1.2.1"  # bump before tagging: CI checks that the tag v<VERSION> matches
 
 SERVER = "badgeapi.yourkol.ai"  # config, record and log API
 SEGMENT_SECONDS = 600
-# GMT-3 (Brasilia time). The badge takes a POSIX/glibc TZ string, whose sign is
-# inverted: the stock default "UTC-8" is China time (UTC+08:00), so UTC-03:00
-# is written "UTC+3".
-TIMEZONE = "UTC+3"
+# GMT-3 (Brasilia time). The badge reads the offset with the plain sign, not
+# the inverted POSIX one: "UTC+3" put the badge on GMT+3, so GMT-3 is "UTC-3".
+TIMEZONE = "UTC-3"
 TIMEZONE_LABEL = "GMT-3"
 
 # The stock firmware advertises "SMCD" + serial tail (e.g. SMCD510011).

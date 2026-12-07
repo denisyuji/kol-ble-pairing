@@ -14,14 +14,14 @@ Baixe o arquivo para o seu computador na [última versão](https://github.com/de
 | Mac com Apple Silicon (M1 ou mais novo) | `kol-ble-pairing-<versão>-macos-arm64.tar.gz` |
 | Windows 10 (1709 ou mais novo) ou 11 | `kol-ble-pairing-<versão>-windows-x64.exe` |
 
-Não é preciso instalar Python nem outro programa. Os comandos abaixo usam a versão 1.2.0: troque pela versão que você baixou.
+Não é preciso instalar Python nem outro programa. Os comandos abaixo usam a versão 1.2.1: troque pela versão que você baixou.
 
 ## Instalar e executar
 
 **Linux** (as distribuições desktop já vêm com suporte a Bluetooth, o BlueZ):
 
 ```sh
-tar -xzf kol-ble-pairing-1.2.0-linux-x64.tar.gz
+tar -xzf kol-ble-pairing-1.2.1-linux-x64.tar.gz
 bluetoothctl power on
 ./kol-ble-pairing
 ```
@@ -29,7 +29,7 @@ bluetoothctl power on
 **macOS**
 
 ```sh
-tar -xzf kol-ble-pairing-1.2.0-macos-arm64.tar.gz
+tar -xzf kol-ble-pairing-1.2.1-macos-arm64.tar.gz
 ./kol-ble-pairing
 ```
 
@@ -40,7 +40,7 @@ Na primeira execução, o macOS pede acesso ao Bluetooth para o Terminal: permit
 **Windows**: abra o PowerShell na pasta do download e execute:
 
 ```powershell
-.\kol-ble-pairing-1.2.0-windows-x64.exe
+.\kol-ble-pairing-1.2.1-windows-x64.exe
 ```
 
 Se o SmartScreen ou o antivírus bloquear, permita o arquivo. Não é preciso parear o badge nas configurações de Bluetooth do Windows.
@@ -100,7 +100,7 @@ As demais configurações do badge ficam como estavam. "Conectado" significa que
 3. Lê a configuração, grava os valores fixos com o comando do fabricante `02 12` (`BlufiMsg.NVS`, codificado como o app do fabricante faz: campos de texto sempre enviados, no máximo 255 bytes cada e 1021 no total) e lê de volta para conferir.
 4. Envia o SSID e a senha e pede ao badge que conecte. Para assim que o badge informa um código de falha (senha errada, rede não encontrada, falha de associação) e só então pede ao badge que procure as redes.
 
-Os valores fixos são constantes no início de `kol_ble_pairing.py`. O badge recebe uma string TZ POSIX com o sinal invertido, então GMT-3 é enviado como `UTC+3`. Referência do protocolo: `AGENTS.md` aqui, e `docs/BLE_PROVISIONING.md` e `docs/blufi.proto` no workspace ESP32.
+Os valores fixos são constantes no início de `kol_ble_pairing.py`. O badge lê o deslocamento do fuso com o sinal normal (não o invertido do POSIX), então GMT-3 é enviado como `UTC-3`. Referência do protocolo: `AGENTS.md` aqui, e `docs/BLE_PROVISIONING.md` e `docs/blufi.proto` no workspace ESP32.
 
 Códigos de saída com `--once`: `0` pareado e conectado, `1` erro, `2` conectado, mas a configuração lida de volta difere da enviada, `130` interrompido. No modo linha de produção: `130` com Ctrl-C, `1` em erro do adaptador Bluetooth.
 

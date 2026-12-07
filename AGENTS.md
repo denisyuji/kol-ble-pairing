@@ -37,7 +37,7 @@ The full reference is `../docs/BLE_PROVISIONING.md` and `../docs/blufi.proto` in
 - Encode like the app: string fields are proto3 `optional` and always sent (empty included); numbers are left out at 0. Limits: 255 bytes per string, 1021 bytes per message.
 - Family-1 commands (`[1,12,…]` reset, `[1,30]` set-time) are answered with `01 FF <cmd> <status:24-bit BE>`, not `01 <cmd> <status>`; the tool does not send any today.
 - Wi-Fi join uses standard BluFi: SSID `0x02`, password `0x03`, connect `0x03`, status `0x05` → report `0x0f`. Byte 1 of the report: 0 connected, 1 failed, 2 connecting, 3 no IP yet; the app reads 15/202 as wrong password, 201 as network not found, 203 as association failed (and 2 as wrong password too, unconfirmed). Confirmed on fw 3.1.14: a missing SSID is reported as 201 within 5 s, and after that the badge does not answer get-status (`0x05`) at all, so a failure code must end the join at once. "Connected" does not prove the API server is reachable.
-- Timezone is a POSIX TZ string with the sign inverted: GMT-3 is sent as `UTC+3`.
+- Timezone offset uses the plain sign, not the inverted POSIX one: GMT-3 is sent as `UTC-3` (`UTC+3` was tested and put the badge on GMT+3).
 
 ## The test badge
 
