@@ -2,7 +2,7 @@
 
 English | [Português](README-pt-BR.md)
 
-Sets up KOL Smart Badges (stock firmware) on a production line via BLE (Bluetooth Low Energy).
+Sets up KOL Smart Badges on a production line via BLE (Bluetooth Low Energy): badges with the stock firmware (3.1.x) and badges with the KOL v2 firmware (6.x).
 
 ## Download
 
@@ -97,6 +97,8 @@ The tool can also read the credentials from the environment variables `KOL_WIFI_
 | Timezone | GMT-3 |
 | Wi-Fi | the network you gave |
 
+A v2 badge (firmware 6.x) gets only the Wi-Fi: its server and settings come from its signed image and the backend, and a production v2 badge refuses any other setting over Bluetooth. The result line then says `v2 firmware <version>` instead of the settings.
+
 All other badge settings stay as they were. "Connected" means the badge joined the Wi-Fi and got an IP address. The tool can't check over Bluetooth that the badge reaches the API server.
 
 ---
@@ -106,9 +108,10 @@ All other badge settings stay as they were. "Connected" means the badge joined t
 ### What the tool does
 
 1. It waits for a badge advertising as `SCMD…`/`SMCD…` with a 10-character name (e.g. `SMCD510011`). Other name lengths are badge models that use a different command set, so it ignores them.
-2. It opens a BluFi session (DH + AES-128-CFB + CRC16).
-3. It reads the config, writes the fixed settings with vendor command `02 12` (`BlufiMsg.NVS`, encoded as the vendor app does it: text fields always sent, at most 255 bytes each and 1021 in total) and reads them back to verify.
-4. It sends the SSID and password and asks the badge to join. It stops as soon as the badge reports a failure code (wrong password, network not found, association failed), and only then has the badge scan for networks.
+2. It opens a BluFi session (DH + AES-128-CFB + CRC16). It offers the 2048-bit group first (RFC 3526 group 14), which a v2 production badge requires; a v2 badge refuses a smaller group by not answering. If the badge doesn't answer within 15 s, the tool reconnects with the vendor app's 1024-bit group (RFC 2409 group 2), which a stock badge accepts, and keeps using it for that badge in the session.
+3. It reads the badge info (`02 01`): model, SN and firmware. A firmware with major version 6 or more is a v2 badge, which gets only step 5; a production v2 badge shows only the last 6 characters of its SN.
+4. On a stock badge, it reads the config, writes the fixed settings with vendor command `02 12` (`BlufiMsg.NVS`, encoded as the vendor app does it: text fields always sent, at most 255 bytes each and 1021 in total) and reads them back to verify.
+5. It sends the SSID and password and asks the badge to join. It stops as soon as the badge reports a failure code (wrong password, network not found, association failed), and only then has the badge scan for networks.
 
 The fixed values are constants at the top of `kol_ble_pairing.py`. The badge reads the timezone offset with the plain sign (not the inverted POSIX one), so GMT-3 is sent as `UTC-3`. Protocol reference: `AGENTS.md` here, and `docs/BLE_PROVISIONING.md` and `docs/blufi.proto` in the ESP32 workspace.
 

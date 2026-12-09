@@ -2,7 +2,7 @@
 
 [English](README.md) | Português
 
-Configura KOL Smart Badges (firmware de fábrica) em uma linha de produção via BLE (Bluetooth Low Energy).
+Configura KOL Smart Badges em uma linha de produção via BLE (Bluetooth Low Energy): badges com o firmware de fábrica (3.1.x) e badges com o firmware v2 da KOL (6.x).
 
 ## Download
 
@@ -97,6 +97,8 @@ A ferramenta também lê as credenciais das variáveis de ambiente `KOL_WIFI_SSI
 | Fuso horário | GMT-3 |
 | Wi-Fi | a rede informada |
 
+Um badge v2 (firmware 6.x) recebe só o Wi-Fi: o servidor e as configurações dele vêm da imagem assinada e do backend, e um badge v2 de produção recusa qualquer outra configuração por Bluetooth. A linha de resultado mostra então `v2 firmware <versão>` no lugar das configurações.
+
 As demais configurações do badge ficam como estavam. "Conectado" significa que o badge entrou no Wi-Fi e obteve um endereço IP. A ferramenta não consegue verificar por Bluetooth se o badge alcança o servidor da API.
 
 ---
@@ -106,9 +108,10 @@ As demais configurações do badge ficam como estavam. "Conectado" significa que
 ### O que a ferramenta faz
 
 1. Espera um badge anunciando como `SCMD…`/`SMCD…` com nome de 10 caracteres (ex.: `SMCD510011`). Nomes com outro tamanho são modelos que usam outro conjunto de comandos, então ela os ignora.
-2. Abre uma sessão BluFi (DH + AES-128-CFB + CRC16).
-3. Lê a configuração, grava os valores fixos com o comando do fabricante `02 12` (`BlufiMsg.NVS`, codificado como o app do fabricante faz: campos de texto sempre enviados, no máximo 255 bytes cada e 1021 no total) e lê de volta para conferir.
-4. Envia o SSID e a senha e pede ao badge que conecte. Para assim que o badge informa um código de falha (senha errada, rede não encontrada, falha de associação) e só então pede ao badge que procure as redes.
+2. Abre uma sessão BluFi (DH + AES-128-CFB + CRC16). Oferece primeiro o grupo de 2048 bits (grupo 14 da RFC 3526), que um badge v2 de produção exige; um badge v2 recusa um grupo menor sem responder. Se o badge não responde em 15 s, a ferramenta reconecta com o grupo de 1024 bits do app do fabricante (grupo 2 da RFC 2409), que um badge de fábrica aceita, e continua usando esse grupo para aquele badge na sessão.
+3. Lê as informações do badge (`02 01`): modelo, SN e firmware. Um firmware com versão principal 6 ou maior é um badge v2, que recebe só a etapa 5; um badge v2 de produção mostra só os 6 últimos caracteres do SN.
+4. Em um badge de fábrica, lê a configuração, grava os valores fixos com o comando do fabricante `02 12` (`BlufiMsg.NVS`, codificado como o app do fabricante faz: campos de texto sempre enviados, no máximo 255 bytes cada e 1021 no total) e lê de volta para conferir.
+5. Envia o SSID e a senha e pede ao badge que conecte. Para assim que o badge informa um código de falha (senha errada, rede não encontrada, falha de associação) e só então pede ao badge que procure as redes.
 
 Os valores fixos são constantes no início de `kol_ble_pairing.py`. O badge lê o deslocamento do fuso com o sinal normal (não o invertido do POSIX), então GMT-3 é enviado como `UTC-3`. Referência do protocolo: `AGENTS.md` aqui, e `docs/BLE_PROVISIONING.md` e `docs/blufi.proto` no workspace ESP32.
 

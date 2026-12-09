@@ -4,7 +4,7 @@ In Markdown files, do not break lines in the middle of a sentence: write each pa
 
 ## What this is
 
-A production-line CLI that pairs KOL Smart Badges running the **stock vendor firmware** (3.1.x, not the v2 Rust firmware) over BLE: it writes the fixed KOL settings (API server, segment duration, timezone) and the Wi-Fi credentials, then waits until the badge reports it is on Wi-Fi. `README.md` is the operator documentation (download, install, run) with a developer section at the bottom; keep it in step with the code (options, result lines, exit codes, build and CI). `README-pt-BR.md` is its Brazilian Portuguese translation. Always keep both READMEs in sync: every change to one goes into the other in the same commit.
+A production-line CLI that pairs KOL Smart Badges over BLE. On the **stock vendor firmware** (3.1.x) it writes the fixed KOL settings (API server, segment duration, timezone) and the Wi-Fi credentials; on the **v2 Rust firmware** (6.x, `is_v2`) it sends only the Wi-Fi, because a production v2 badge refuses `SetConfig` and `GetConfig`. Either way it then waits until the badge reports it is on Wi-Fi. `README.md` is the operator documentation (download, install, run) with a developer section at the bottom; keep it in step with the code (options, result lines, exit codes, build and CI). `README-pt-BR.md` is its Brazilian Portuguese translation. Always keep both READMEs in sync: every change to one goes into the other in the same commit.
 
 ## Files
 
@@ -32,7 +32,8 @@ A production-line CLI that pairs KOL Smart Badges running the **stock vendor fir
 The full reference is `../docs/BLE_PROVISIONING.md` and `../docs/blufi.proto` in the ESP32 workspace; the vendor web app (`https://blufi.gdszzy.com/`, bundle `assets/index-*.js`) is the authority on what the stock firmware expects.
 
 - Only badges named `SM…` with **exactly 10 characters** (e.g. `SMCD510011`) speak this command set (the app's `wifi_new`). Other lengths are the older JSON protocol (`[1,19]` → JSON), and `SMCE…` is 4G, whose vendor bodies are sent **without** the `BD A0` framing. `NAME_LENGTH` enforces this.
-- `02 01` (GET_INFO) answers `BlufiMsg.Info`: `#1` model, `#2` serial number (`4S1006EC4284510011`, printed on the badge and box labels; the advertised name is `SMCD` + its last 6 digits), `#3` firmware. The tool reads it first and shows the SN in every result line.
+- DH group: a v2 production badge accepts only `P` of 2048 bits or more with `G` = 2 and refuses anything else silently (no answer). The tool offers RFC 3526 group 14 first and, after `DH_TIMEOUT` with no answer, reconnects with the vendor app's 1024-bit group 2 (`OLD_GROUP` remembers the badge). Whether the stock firmware accepts group 14 is untested: ESP-IDF's BluFi example has a 128-byte public-key buffer, hence the fallback.
+- `02 01` (GET_INFO) answers `BlufiMsg.Info`: `#1` model, `#2` serial number (`4S1006EC4284510011`, printed on the badge and box labels; the advertised name is `SMCD` + its last 6 digits), `#3` firmware (`3.1.x` stock, `6.0.x` v2; a v2 production badge gives only the last 6 characters of the SN). The tool reads it first and shows the SN in every result line.
 - Config is `02 02` (get) and `02 12` (set) with message `BlufiMsg.NVS`, **not** `ble_rpc.proto`'s `ConfigUpdate`, whose field numbers differ (`ble_rpc.proto` is the custom GATT service of SA01A2/SA02A1 badges, with 16-bit opcodes). Replies are `02 <cmd> <status> <protobuf>`.
 - Encode like the app: string fields are proto3 `optional` and always sent (empty included); numbers are left out at 0. Limits: 255 bytes per string, 1021 bytes per message.
 - Family-1 commands (`[1,12,…]` reset, `[1,30]` set-time) are answered with `01 FF <cmd> <status:24-bit BE>`, not `01 <cmd> <status>`; the tool does not send any today.
@@ -41,7 +42,7 @@ The full reference is `../docs/BLE_PROVISIONING.md` and `../docs/blufi.proto` in
 
 ## The test badge
 
-The badge on hand is `SMCD510011` (BT `80:B5:4E:5B:16:96`, fw 3.1.14.16). It advertises only while in pairing mode and leaves it after a session, so ask the user to put it back before each run. Running the tool rewrites its server, segment duration and timezone.
+`SMCD510011` (BT `80:B5:4E:5B:16:96`) was the stock test badge (fw 3.1.14.16); it now runs v2 development firmware, so no stock badge is on hand. The v2 path was checked on 2026-12-08 against a sacrificial SuperMini with a locked v2 production image (`SMCDC7945C`, fw 6.0.29): group 14, Wi-Fi only, connected. A v2 badge advertises only while it has no Wi-Fi credentials or after a 5-second button hold; a stock badge only in pairing mode. Running the tool on a stock badge rewrites its server, segment duration and timezone.
 
 ## Commits
 

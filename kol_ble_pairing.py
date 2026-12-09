@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
-"""Pair a KOL Smart Badge running the STOCK firmware over BLE.
+"""Pair a KOL Smart Badge over BLE: stock firmware (3.1.x) or v2 (6.x).
 
-Sends the Wi-Fi credentials given by the user plus the fixed KOL settings
-(API server, segment duration, timezone), has the badge join the network and
-waits until it reports it is connected. If the join fails, it lists the
-networks the badge can see.
+Sends the Wi-Fi credentials given by the user, has the badge join the network
+and waits until it reports it is connected. A stock badge also gets the fixed
+KOL settings (API server, segment duration, timezone); a v2 badge gets the
+Wi-Fi only, because its server is built into its signed image and its
+settings come from the backend. If the join fails, it lists the networks the
+badge can see.
+
+The key exchange proposes the 2,048-bit RFC 3526 group 14, the smallest a v2
+production badge accepts. A badge that does not answer it is asked again with
+the vendor app's 1,024-bit group, which only a stock badge (or a v2 test
+build) accepts.
 
 Runs on Linux, macOS and Windows (bleak). Protocol: docs/BLE_PROVISIONING.md
 (BluFi with DH + AES-128-CFB + CRC16, vendor custom-data command 02 12 for the
@@ -42,16 +49,16 @@ except ImportError:
 # Fixed pairing parameters
 # ---------------------------------------------------------------------------
 
-VERSION = "1.2.1"  # bump before tagging: CI checks that the tag v<VERSION> matches
+VERSION = "1.3.0"  # bump before tagging: CI checks that the tag v<VERSION> matches
 
-SERVER = "badgeapi.yourkol.ai"  # config, record and log API
+SERVER = "badgeapi.yourkol.ai"  # config, record and log API (stock badges only)
 SEGMENT_SECONDS = 600
 # GMT-3 (Brasilia time). The badge reads the offset with the plain sign, not
 # the inverted POSIX one: "UTC+3" put the badge on GMT+3, so GMT-3 is "UTC-3".
 TIMEZONE = "UTC-3"
 TIMEZONE_LABEL = "GMT-3"
 
-# The stock firmware advertises "SMCD" + serial tail (e.g. SMCD510011).
+# Both firmwares advertise "SMCD" + serial tail (e.g. SMCD510011).
 NAME_PREFIXES = ("SCMD", "SMCD")
 # The vendor app speaks this tool's command set (Info `02 01`, NVS `02 02`/`02 12`)
 # only to "SM..." names of exactly 10 characters ("wifi_new"); other lengths are
@@ -96,8 +103,23 @@ STA_STATES = {0: "connected", 1: "connection failed", 2: "connecting", 3: "conne
 STA_FAILURES = {15: "wrong password", 202: "wrong password", 201: "network not found",
                 203: "association failed, try again"}
 
+# RFC 3526 group 14 (2048 bits), the smallest a v2 production badge accepts.
+DH_GROUP_14 = int(
+    "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD1"
+    "29024E088A67CC74020BBEA63B139B22514A08798E3404DD"
+    "EF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245"
+    "E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7ED"
+    "EE386BFB5A899FA5AE9F24117C4B1FE649286651ECE45B3D"
+    "C2007CB8A163BF0598DA48361C55D39A69163FA8FD24CF5F"
+    "83655D23DCA3AD961C62F356208552BB9ED529077096966D"
+    "670C354E4ABC9804F1746C08CA18217C32905E462E36CE3B"
+    "E39E772C180E86039B2783A2EC07A28FB5C55DF06F4C52C9"
+    "DE2BCBF6955817183995497CEA956AE515D2261898FA0510"
+    "15728E5A8AACAA68FFFFFFFFFFFFFFFF",
+    16,
+)
 # RFC 2409 group 2 (1024 bits), the group the vendor app negotiates with.
-DH_PRIME = int(
+DH_GROUP_2 = int(
     "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD1"
     "29024E088A67CC74020BBEA63B139B22514A08798E3404DD"
     "EF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245"
@@ -107,6 +129,9 @@ DH_PRIME = int(
     16,
 )
 DH_GENERATOR = 2
+DH_TIMEOUT = 15  # s for the badge's public key; a v2 production badge never answers a 1,024-bit group
+# The first firmware major of the v2 (secure) badge firmware, kol-smart-badge-rs.
+V2_MAJOR = 6
 
 # Vendor commands: [family, method]
 VENDOR_GET_INFO = bytes([0x02, 0x01])    # BlufiMsg.Info: #1 model, #2 serial number, #3 firmware
@@ -136,6 +161,10 @@ class BadgeError(Exception):
 
 class Timeout(BadgeError):
     pass
+
+
+class KeyExchangeFailed(BadgeError):
+    """The badge did not answer the proposed Diffie-Hellman group."""
 
 
 def crc16_genibus(data: bytes) -> int:
@@ -370,14 +399,17 @@ class BluFi:
             if (got_cls, got_subtype) == (cls, subtype):
                 return data
 
-    async def negotiate(self) -> None:
-        private = int.from_bytes(os.urandom(128), "big") % (DH_PRIME - 2) + 1
-        public = pow(DH_GENERATOR, private, DH_PRIME)
-        blob = b"".join(len(v).to_bytes(2, "big") + v for v in map(int_to_bytes, (DH_PRIME, DH_GENERATOR, public)))
+    async def negotiate(self, prime: int) -> None:
+        private = int.from_bytes(os.urandom(64), "big") % (prime - 2) + 1
+        public = pow(DH_GENERATOR, private, prime)
+        blob = b"".join(len(v).to_bytes(2, "big") + v for v in map(int_to_bytes, (prime, DH_GENERATOR, public)))
         await self.send(DATA, DATA_NEG, bytes([0x00]) + len(blob).to_bytes(2, "big"))
         await self.send(DATA, DATA_NEG, bytes([0x01]) + blob)
-        badge_public = await self.expect(DATA, DATA_NEG, timeout=15)
-        secret = pow(int.from_bytes(badge_public, "big"), private, DH_PRIME)
+        try:
+            badge_public = await self.expect(DATA, DATA_NEG, timeout=DH_TIMEOUT)
+        except BadgeError as error:
+            raise KeyExchangeFailed(f"the badge did not answer the {prime.bit_length()}-bit key exchange ({error})") from None
+        secret = pow(int.from_bytes(badge_public, "big"), private, prime)
         self.key = hashlib.md5(int_to_bytes(secret)).digest()
         await self.send(CTRL, CTRL_SET_SECURITY, bytes([SECURITY_MODE]), checksum=True)
         self.secure = True
@@ -478,7 +510,7 @@ async def wait_for_badge(prefixes: tuple[str, ...], name: str | None, skip: set[
     return device, local
 
 
-async def connect(device: BLEDevice) -> tuple[BleakClient, BluFi]:
+async def connect(device: BLEDevice, prime: int) -> tuple[BleakClient, BluFi]:
     global PHASE
     host = BluFi()
     # A connect that works takes about 4 s; a stuck one never finishes, so retry
@@ -506,11 +538,39 @@ async def connect(device: BLEDevice) -> tuple[BleakClient, BluFi]:
             pass
     mtu = client.mtu_size or 23
     # Each BluFi frame (4-byte header + data + 2-byte CRC) must fit one ATT write.
-    say(f"BLE connected (MTU {mtu}); negotiating encryption (DH key exchange) ...")
+    say(f"BLE connected (MTU {mtu}); negotiating encryption ({prime.bit_length()}-bit DH key exchange) ...")
     await host.start(client, max(min(mtu - 3 - 6, 255), 8))
-    await host.negotiate()
+    try:
+        await host.negotiate(prime)
+    except BadgeError:
+        await disconnect(client)
+        raise
     say("secure BluFi session established (AES-128 + CRC16)")
     return client, host
+
+
+async def disconnect(client: BleakClient) -> None:
+    try:
+        await asyncio.wait_for(client.disconnect(), 10)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+# Badges that did not answer the 2,048-bit group in this session: stock ones
+# whose BluFi takes only the vendor app's group. Asked with group 2 from then on.
+OLD_GROUP: set[str] = set()
+
+
+async def connect_secure(device: BLEDevice, badge: str) -> tuple[BleakClient, BluFi]:
+    """Group 14 first; group 2 only for a badge that does not answer it."""
+    if badge not in OLD_GROUP:
+        try:
+            return await connect(device, DH_GROUP_14)
+        except KeyExchangeFailed as error:
+            say(f"{error}: trying the vendor app's 1,024-bit group, which only a stock badge accepts ...")
+            OLD_GROUP.add(badge)
+            await asyncio.sleep(2)
+    return await connect(device, DH_GROUP_2)
 
 
 def show_value(number: int, value) -> str:
@@ -575,15 +635,15 @@ def print_networks(aps: list[tuple[str, int]]) -> None:
         print(f"    {rssi:>4} dBm  {ssid or '<hidden>'}")
 
 
-async def join_wifi(host: BluFi, ssid: str, password: str) -> None:
-    say(f"step 4/5: sending Wi-Fi credentials for {ssid!r} ...")
+async def join_wifi(host: BluFi, ssid: str, password: str, step: int, steps: int) -> None:
+    say(f"step {step}/{steps}: sending Wi-Fi credentials for {ssid!r} ...")
     host.drain()
     await host.send(CTRL, CTRL_SET_OPMODE, bytes([OPMODE_STA]))
     await host.send(DATA, DATA_STA_SSID, ssid.encode())
     await host.send(DATA, DATA_STA_PASSWORD, password.encode())
     say("Wi-Fi credentials sent (encrypted)")
     WIFI_SENT[CURRENT] = ssid
-    say(f"step 5/5: asking the badge to join {ssid!r} (up to {CONNECT_TIMEOUT} s) ...")
+    say(f"step {step + 1}/{steps}: asking the badge to join {ssid!r} (up to {CONNECT_TIMEOUT} s) ...")
 
     host.drain()
     await host.send(CTRL, CTRL_CONNECT_AP)
@@ -632,31 +692,42 @@ async def join_wifi(host: BluFi, ssid: str, password: str) -> None:
         raise error
 
 
+def is_v2(firmware: str | None) -> bool:
+    """A v2 (secure) firmware, kol-smart-badge-rs 6.x; stock is 3.1.x."""
+    major = (firmware or "").split(".", 1)[0]
+    return major.isdigit() and int(major) >= V2_MAJOR
+
+
 async def pair(device: BLEDevice, badge: str, ssid: str, password: str) -> list[str]:
     """Pairs one badge; returns config readback mismatches (empty = all good)."""
     global PHASE
-    say(f"step 1/5: connecting to {badge} over BLE ...")
-    client, host = await connect(device)
+    say(f"step 1: connecting to {badge} over BLE ...")
+    client, host = await connect_secure(device, badge)
     try:
         try:
             status, info = await host.vendor(VENDOR_GET_INFO)
         except Timeout:
             status, info = None, {}
         text = {n: info[n].decode(errors="replace") for n in (1, 2, 3) if isinstance(info.get(n), bytes)}
+        if text.get(3):
+            FIRMWARE[badge] = text[3]
         if text.get(2):
-            SERIALS[badge] = text[2]
-            say(f"badge {badge}: SN {text[2]}, model {text.get(1, '?')}, firmware {text.get(3, '?')}")
+            # A v2 production badge tells only the serial tail it already advertises.
+            SERIALS[badge] = text[2] if len(text[2]) > 6 else "..." + text[2]
+            say(f"badge {badge}: SN {SERIALS[badge]}, model {text.get(1, '?')}, firmware {text.get(3, '?')}")
         else:
             say(f"WARNING: the badge did not report its serial number (status {status})")
-        mismatches = await configure(host)
-        await join_wifi(host, ssid, password)
+        if is_v2(text.get(3)):
+            say("v2 firmware: it keeps its own server and settings (they come from the backend), so only the Wi-Fi is sent")
+            mismatches = []
+            await join_wifi(host, ssid, password, 2, 3)
+        else:
+            mismatches = await configure(host)
+            await join_wifi(host, ssid, password, 4, 5)
         PHASE = "done"
     finally:
         say(f"disconnecting from {badge} ...")
-        try:
-            await asyncio.wait_for(client.disconnect(), 10)
-        except Exception:  # noqa: BLE001
-            pass
+        await disconnect(client)
     return mismatches
 
 
@@ -670,7 +741,10 @@ def report_success(badge: str, ssid: str, mismatches: list[str]) -> bool:
         print()
         return False
     print(green(f"==== SUCCESS: {with_sn(badge)} is paired and connected to {ssid!r} ===="))
-    print(f"     server {SERVER} | segment {SEGMENT_SECONDS} s | timezone {TIMEZONE_LABEL} ({TIMEZONE})")
+    if is_v2(FIRMWARE.get(badge)):
+        print(f"     v2 firmware {FIRMWARE[badge]}: server and settings from its signed image and the backend")
+    else:
+        print(f"     server {SERVER} | segment {SEGMENT_SECONDS} s | timezone {TIMEZONE_LABEL} ({TIMEZONE})")
     print()
     return True
 
@@ -687,6 +761,7 @@ def report_failure(badge: str, error: Exception) -> None:
 # Results of this session: badge name -> "ok" | "check" | "failed"
 RESULTS: dict[str, str] = {}
 SERIALS: dict[str, str] = {}  # badge name -> serial number (the ID on the labels)
+FIRMWARE: dict[str, str] = {}  # badge name -> firmware version it reported
 WIFI_SENT: dict[str, str] = {}  # badge name -> SSID sent to it
 
 
@@ -738,7 +813,8 @@ def print_summary(title: str = "Session summary") -> None:
     labels = {"ok": green("paired"), "check": red("VERIFY"), "failed": red("FAILED")}
     for number, (badge, result) in enumerate(RESULTS.items(), 1):
         wifi = "" if badge in WIFI_SENT else "  (Wi-Fi not sent)"
-        print(f"  {number:>3}. {SERIALS.get(badge, '(SN unknown)'):<20} {badge}  {labels[result]}{wifi}")
+        firmware = f"  fw {FIRMWARE[badge]}" if badge in FIRMWARE else ""
+        print(f"  {number:>3}. {SERIALS.get(badge, '(SN unknown)'):<20} {badge}  {labels[result]}{firmware}{wifi}")
     print()
 
 
@@ -781,9 +857,10 @@ def raise_interrupt(_signum, _frame) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=f"""kol-ble-pairing {VERSION}
 
-Pairs KOL Smart Badges (stock firmware) over BLE: sends the KOL server
-settings and the Wi-Fi credentials, then checks that the badge joins the
-Wi-Fi. Without --once it pairs badge after badge until Ctrl-C.
+Pairs KOL Smart Badges over BLE: sends the Wi-Fi credentials, then checks
+that the badge joins the Wi-Fi. A stock badge (3.1.x) also gets the KOL
+server settings; a v2 badge (6.x) only the Wi-Fi. Without --once it pairs
+badge after badge until Ctrl-C.
 
 examples:
   %(prog)s --wifi-file line3.wifi                 # badge after badge
@@ -809,9 +886,10 @@ such as ! and $ otherwise.""", formatter_class=argparse.RawDescriptionHelpFormat
         ssid, password = read_parameters(args)
         print()
         print(f"  Wi-Fi network : {ssid}")
-        print(f"  API server    : {SERVER} (config, record, log)")
-        print(f"  Segment       : {SEGMENT_SECONDS} s")
-        print(f"  Timezone      : {TIMEZONE_LABEL}")
+        print(f"  API server    : {SERVER} (config, record, log; stock badges only)")
+        print(f"  Segment       : {SEGMENT_SECONDS} s (stock badges only)")
+        print(f"  Timezone      : {TIMEZONE_LABEL} (stock badges only)")
+        print("  v2 badges     : Wi-Fi only; their server and settings come from their image and the backend")
         print(f"  Mode          : {'single badge' if args.once else 'production line (badge after badge, Ctrl-C to finish)'}")
         print()
         if args.once:
@@ -826,7 +904,7 @@ such as ! and $ otherwise.""", formatter_class=argparse.RawDescriptionHelpFormat
         print()
         if PHASE == "paired":
             print(f"Interrupted (Ctrl-C) while connected to {with_sn(CURRENT)}: its pairing did NOT finish.")
-            print("Verify that badge's current settings manually (Wi-Fi, server, segment duration, timezone).")
+            print("Verify that badge's current settings manually (Wi-Fi and, on a stock badge, server, segment duration, timezone).")
             RESULTS[CURRENT] = "check"
         elif PHASE == "done":
             print(f"Interrupted while disconnecting; {with_sn(CURRENT)} had already reported it is on Wi-Fi.")
